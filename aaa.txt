@@ -1,0 +1,82 @@
+import os
+import hashlib
+from pathlib import Path
+from telegram import Update
+from telegram.ext import ApplicationBuilder, MessageHandler, filters, ContextTypes
+
+# Diretório/arquivo para armazenar hashes
+BASE = Path(__file__).parent
+HASH_FILE = BASE / "hashes.txt"
+TEMP_PATH = BASE / "temp_midia"
+
+# garante existência
+HASH_FILE.touch(exist_ok=True)
+TEMP_PATH.mkdir(exist_ok=True)
+
+def salvar_hash(valor: str):
+    with HASH_FILE.open("a", encoding="utf-8") as f:
+        f.write(valor + "\n")
+
+def hash_existe(valor: str) -> bool:
+    with HASH_FILE.open("r", encoding="utf-8") as f:
+        for linha in f:
+            if linha.strip() == valor:
+                return True
+    return False
+
+# gera hash lendo em blocos (evita estourar memória em arquivos grandes)
+def gerar_hash(caminho: Path) -> str:
+    h = hashlib.md5()
+    with caminho.open("rb") as f:
+        for bloco in iter(lambda: f.read(8192), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+async def detectar_repetidos(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # só processa mensagens que tenham mídia
+    arquivo = None
+    # Fotos (photo é lista, pegar maior)
+    if update.message.photo:
+        arquivo = await update.message.photo[-1].get_file()
+    # Vídeo
+    elif update.message.video:
+        arquivo = await update.message.video.get_file()
+    else:
+        return
+
+    # Faz download em arquivo temporário
+    filename = TEMP_PATH / f"media_{update.message.message_id}"
+    await arquivo.download_to_drive(str(filename))
+
+    try:
+        h = gerar_hash(filename)
+        if hash_existe(h):
+            # se duplicada, apaga a mensagem
+            try:
+                await update.message.delete()
+                # opcional: avisar admin (removido p/ não spam)
+            except Exception:
+                # se não tiver permissão de apagar, apenas ignore
+                print("Não foi possível apagar a mensagem (permissões?).")
+        else:
+            salvar_hash(h)
+    finally:
+        try:
+            filename.unlink()
+        except Exception:
+            pass
+
+def main():
+    TOKEN = os.getenv("BOT_TOKEN")
+    if not TOKEN:
+        raise RuntimeError("Variável de ambiente BOT_TOKEN não encontrada.")
+
+    app = ApplicationBuilder().token(TOKEN).build()
+    app.add_handler(MessageHandler(filters.PHOTO | filters.VIDEO, detectar_repetidos))
+
+    print("Bot iniciado — rodando polling...")
+    # run_polling bloqueia e mantém o processo vivo (ok para Background Worker)
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()

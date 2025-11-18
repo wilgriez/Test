@@ -1,0 +1,8 @@
+# dentro da pasta do projeto
+git init
+git add .
+git commit -m "Bot anti-repetidos - versão inicial"
+# crie um repo vazio no GitHub pelo site e cole a URL no lugar de <URL_DO_REPO>
+git remote add origin <URL_DO_REPO>
+git branch -M main
+git push -u origin main
